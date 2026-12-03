@@ -31,7 +31,10 @@ if not patches or not (target / f'patches-{kernel}').is_dir():
 for patch in patches:
     shutil.copyfile(patch, target / f'patches-{kernel}' / patch.name)
 for dts in (repo / 'board').glob('*.dts*'):
-    shutil.copyfile(dts, target / 'dts' / dts.name)
+    contents = dts.read_text()
+    if kernel == '6.6':
+        contents = contents.replace('#include "mt7981b.dtsi"', '#include "mt7981.dtsi"')
+    (target / 'dts' / dts.name).write_text(contents)
 
 image = target / 'image/filogic.mk'
 profile = (repo / 'board/profile.mk').read_text()
