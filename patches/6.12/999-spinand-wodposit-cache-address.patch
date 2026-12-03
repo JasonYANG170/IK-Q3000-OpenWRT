@@ -1,0 +1,42 @@
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -383,7 +383,8 @@
+ 	struct spi_mem_dirmap_desc *rdesc;
+ 	unsigned int nbytes = 0;
+ 	void *buf = NULL;
+-	u16 column = 0;
++	u32 column = 0;
++	u32 cache_addr;
+ 	ssize_t ret;
+ 
+ 	if (req->datalen) {
+@@ -413,7 +414,28 @@
+ 		column |= req->pos.plane << fls(nanddev_page_size(nand));
+ 
+ 	while (nbytes) {
+-		ret = spi_mem_dirmap_read(rdesc, column, nbytes, buf);
++
++	        cache_addr = column;
++
++
++	        /*
++
++	         * Wooposit SGM7000I-S24W4GH:
++
++	         * logical column 0x0800 must be sent as 0x080000.
++
++	         */
++
++	        if (spinand->manufacturer &&
++
++	            spinand->manufacturer->id == 0xea &&
++
++	            !strcmp(spinand->manufacturer->name, "Wooposit"))
++
++	                cache_addr <<= 8;
++
++
++	        ret = spi_mem_dirmap_read(rdesc, cache_addr, nbytes, buf);
+ 		if (ret < 0)
+ 			return ret;
+ 

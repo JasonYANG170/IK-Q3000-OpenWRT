@@ -1,0 +1,242 @@
+Subject: mtd: spinand: support Wooposit SGM7000I-S24W4GH
+
+Port of mainarchitech Wooposit support (41ab417357fed4fac316f3282a44ddde6ae3b591)
+to Linux 6.6.
+
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -388,7 +388,13 @@
+ 		rdesc = spinand->dirmaps[req->pos.plane].rdesc_ecc;
+ 
+ 	while (nbytes) {
+-		ret = spi_mem_dirmap_read(rdesc, column, nbytes, buf);
++		u32 cache_addr = column;
++
++		/* Wooposit puts the logical column in the top two bytes. */
++		if (spinand->manufacturer && spinand->manufacturer->id == 0xea &&
++		    !strcmp(spinand->manufacturer->name, "Wooposit"))
++			cache_addr <<= 8;
++		ret = spi_mem_dirmap_read(rdesc, cache_addr, nbytes, buf);
+ 		if (ret < 0)
+ 			return ret;
+ 
+@@ -1183,6 +1189,210 @@
+ 	return -ENOTSUPP;
+ }
+ 
++static int wodposit_ooblayout_ecc(struct mtd_info *mtd, int section,
++                                  struct mtd_oob_region *region)
++{
++        if (section > 3)
++                return -ERANGE;
++
++        region->offset = (16 * section) + 8;
++        region->length = 8;
++        return 0;
++}
++
++static int wodposit_ooblayout_free(struct mtd_info *mtd, int section,
++                                   struct mtd_oob_region *region)
++{
++        if (section > 3)
++                return -ERANGE;
++
++        if (section) {
++                region->offset = 16 * section;
++                region->length = 8;
++        } else {
++                region->offset = 1;
++                region->length = 7;
++        }
++
++        return 0;
++}
++
++static const struct mtd_ooblayout_ops wodposit_ooblayout = {
++        .ecc = wodposit_ooblayout_ecc,
++        .free = wodposit_ooblayout_free,
++};
++
++static SPINAND_OP_VARIANTS(wodposit_read_cache_variants,
++        SPINAND_PAGE_READ_FROM_CACHE_OP_3A(false, 0, 0, NULL, 0));
++
++static SPINAND_OP_VARIANTS(wodposit_write_cache_variants,
++        SPINAND_PROG_LOAD(true, 0, NULL, 0));
++
++static SPINAND_OP_VARIANTS(wodposit_update_cache_variants,
++        SPINAND_PROG_LOAD(false, 0, NULL, 0));
++
++static const struct spinand_manufacturer_ops wodposit_manuf_ops = {
++};
++
++static const struct spinand_manufacturer wodposit_manufacturer = {
++        .id = 0xea,
++        .name = "Wooposit",
++        .chips = NULL,
++        .nchips = 0,
++        .ops = &wodposit_manuf_ops,
++};
++
++static int spinand_wodposit_detect(struct spinand_device *spinand)
++{
++        struct device *dev = &spinand->spimem->spi->dev;
++        struct nand_device *nand = spinand_to_nand(spinand);
++        const struct spi_mem_op *op;
++        u8 *raw;
++        u8 *onfi;
++        u8 cfg = 0;
++        u8 status = 0;
++        int cfg_ret;
++        int ret;
++
++        raw = kzalloc(256, GFP_KERNEL);
++        if (!raw)
++                return -ENOMEM;
++
++        onfi = kzalloc(256, GFP_KERNEL);
++        if (!onfi) {
++                kfree(raw);
++                return -ENOMEM;
++        }
++
++        ret = spinand_reset_op(spinand);
++        if (ret)
++                goto out;
++
++        cfg_ret = spinand_read_reg_op(spinand, REG_CFG, &cfg);
++        if (cfg_ret) {
++                ret = cfg_ret;
++                goto out;
++        }
++
++        ret = spinand_write_reg_op(spinand, REG_CFG, cfg | BIT(6));
++        if (ret)
++                goto out;
++
++        {
++                struct spi_mem_op page_op =
++                        SPINAND_PAGE_READ_OP(0x000001);
++
++                ret = spi_mem_exec_op(spinand->spimem, &page_op);
++        }
++
++        if (ret)
++                goto restore;
++
++        ret = spinand_wait(spinand,
++                           SPINAND_READ_INITIAL_DELAY_US,
++                           SPINAND_READ_POLL_DELAY_US,
++                           &status);
++        if (ret)
++                goto restore;
++
++        {
++                struct spi_mem_op read_op =
++                        SPI_MEM_OP(
++                                SPI_MEM_OP_CMD(0x03, 1),
++                                SPI_MEM_OP_ADDR(3, 0x300, 1),
++                                SPI_MEM_OP_NO_DUMMY,
++                                SPI_MEM_OP_DATA_IN(256, raw, 1));
++
++                ret = spi_mem_exec_op(spinand->spimem, &read_op);
++        }
++
++        if (ret)
++                goto restore;
++
++        memcpy(onfi, raw + 253, 3);
++        memcpy(onfi + 3, raw, 253);
++
++        if (memcmp(onfi, "ONFI", 4) ||
++            memcmp(onfi + 32, "Wooposit", 8) ||
++            memcmp(onfi + 44, "SGM7000I-S24W4GH", 16) ||
++            onfi[64] != 0xea) {
++                ret = -ENODEV;
++                goto restore;
++        }
++
++        nand->memorg.bits_per_cell = 1;
++        nand->memorg.pagesize = 2048;
++        nand->memorg.oobsize = 64;
++        nand->memorg.pages_per_eraseblock = 64;
++        nand->memorg.eraseblocks_per_lun = 1024;
++        nand->memorg.max_bad_eraseblocks_per_lun = 20;
++        nand->memorg.planes_per_lun = 1;
++        nand->memorg.luns_per_target = 1;
++        nand->memorg.ntargets = 1;
++
++        nanddev_set_ecc_requirements(nand,
++                &(struct nand_ecc_props) {
++                        .strength = 8,
++                        .step_size = 512,
++                });
++
++        spinand->eccinfo.ooblayout = &wodposit_ooblayout;
++        spinand->eccinfo.get_status = NULL;
++        spinand->flags = 0;
++        spinand->select_target = NULL;
++        spinand->manufacturer = &wodposit_manufacturer;
++
++        op = spinand_select_op_variant(spinand,
++                                       &wodposit_read_cache_variants);
++        if (!op) {
++                ret = -ENOTSUPP;
++                goto restore;
++        }
++        spinand->op_templates.read_cache = op;
++
++        op = spinand_select_op_variant(spinand,
++                                       &wodposit_write_cache_variants);
++        if (!op) {
++                ret = -ENOTSUPP;
++                goto restore;
++        }
++        spinand->op_templates.write_cache = op;
++
++        op = spinand_select_op_variant(spinand,
++                                       &wodposit_update_cache_variants);
++        if (!op) {
++                ret = -ENOTSUPP;
++                goto restore;
++        }
++        spinand->op_templates.update_cache = op;
++
++        spinand->id.data[0] = 0xea;
++        spinand->id.len = 1;
++
++        dev_info(dev,
++                 "WODPOSIT fallback: detected Wooposit SGM7000I-S24W4GH\n");
++        dev_info(dev,
++                 "WODPOSIT fallback: using 3-byte READ CACHE addressing\n");
++        dev_info(dev,
++                 "WODPOSIT fallback: geometry limited to 128 MiB\n");
++
++        ret = 0;
++
++restore:
++        {
++                int restore_ret;
++
++                restore_ret = spinand_write_reg_op(spinand, REG_CFG, cfg);
++                if (!ret && restore_ret)
++                        ret = restore_ret;
++        }
++
++out:
++        kfree(onfi);
++        kfree(raw);
++        return ret;
++}
++
+ static int spinand_detect(struct spinand_device *spinand)
+ {
+ 	struct device *dev = &spinand->spimem->spi->dev;
+@@ -1194,6 +1404,8 @@
+ 		return ret;
+ 
+ 	ret = spinand_id_detect(spinand);
++	if (ret)
++		ret = spinand_wodposit_detect(spinand);
+ 	if (ret) {
+ 		dev_err(dev, "unknown raw ID %*phN\n", SPINAND_MAX_ID_LEN,
+ 			spinand->id.data);

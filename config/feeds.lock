@@ -1,0 +1,8 @@
+# Remote repository                         commit                                    path containing packages
+Openwrt-Passwall/openwrt-passwall             74103b6b1f790a7afa64f8bf4bcd0a4030e4df0e luci-app-passwall
+Openwrt-Passwall/openwrt-passwall-packages    f28b775478a55e041d4316f9298707988fdfe6d7 @passwall-dependencies
+vernesong/OpenClash                           e553e82e01c697aefbe1555261a503f425e00ccd luci-app-openclash
+jerrykuku/luci-theme-argon                    f3dfefb71b3790c28e372dd392adb152ae87e2a3 .
+sbwml/luci-app-diskman                        be87fcb92c472821bcedbefbfc8b7e8d9e039449 luci-app-diskman
+sirpdboy/luci-app-partexp                     ef79d6b8c7f1e4d476be55dabb4c34d5b7f334c5 luci-app-partexp
+chenmozhijin/turboacc                         530092c532839efb96e9f328d34dbf3adff4b557 luci-app-turboacc

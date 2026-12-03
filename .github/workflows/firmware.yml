@@ -1,0 +1,91 @@
+name: Build IK-Q3000 firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: OpenWrt version to build
+        type: choice
+        default: all
+        options:
+          - all
+          - '24.10'
+          - '25.12'
+          - main
+      prepare_only:
+        description: Check target, feeds and package selection without compiling
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/firmware.yml'
+      - 'board/**'
+      - 'config/**'
+      - 'patches/**'
+      - 'scripts/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: q3000-${{ github.ref }}-${{ github.event_name }}-${{ inputs.track || 'all' }}-${{ inputs.prepare_only || false }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      tracks: ${{ steps.tracks.outputs.tracks }}
+    steps:
+      - id: tracks
+        env:
+          TRACK: ${{ inputs.track || 'all' }}
+        run: |
+          case "$TRACK" in
+            all) echo 'tracks=["24.10","25.12","main"]' >> "$GITHUB_OUTPUT" ;;
+            24.10|25.12|main) printf 'tracks=["%s"]\n' "$TRACK" >> "$GITHUB_OUTPUT" ;;
+            *) exit 2 ;;
+          esac
+
+  build:
+    name: OpenWrt ${{ matrix.track }}
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        track: ${{ fromJSON(needs.select.outputs.tracks) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install OpenWrt build prerequisites
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib \
+            g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync \
+            swig unzip zlib1g-dev file wget curl ca-certificates patch libelf-dev \
+            dwarves zstd python3-yaml python3-pyelftools libfuse-dev xsltproc
+          df -h .
+
+      - name: Prepare target and confirm all package selections
+        env:
+          TRACK: ${{ matrix.track }}
+        run: bash scripts/build.sh "$TRACK" prepare
+
+      - name: Compile and validate firmware
+        if: ${{ !inputs.prepare_only }}
+        env:
+          TRACK: ${{ matrix.track }}
+        run: bash scripts/build.sh "$TRACK" build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: IK-Q3000-${{ matrix.track }}-${{ inputs.prepare_only && 'config' || 'firmware' }}
+          path: artifacts/${{ matrix.track }}/
+          if-no-files-found: error

@@ -1,0 +1,21 @@
+# Packages that must be present in every firmware image.
+luci
+luci-theme-argon
+luci-app-passwall
+luci-app-openclash
+luci-app-smartdns
+smartdns
+adguardhome
+luci-app-turboacc
+luci-app-partexp
+luci-app-diskman
+block-mount
+dnsmasq-full
+kmod-nft-offload
+kmod-tcp-bbr
+kmod-fs-ext4
+kmod-usb-storage
+kmod-usb-storage-uas
+kmod-usb3
+resize2fs
+xray-core
