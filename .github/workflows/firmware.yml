@@ -52,7 +52,9 @@ jobs:
     name: OpenWrt ${{ matrix.track }}
     needs: select
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 355
+    env:
+      USE_STABLE_TOOLCHAIN: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -89,3 +91,13 @@ jobs:
           name: IK-Q3000-${{ matrix.track }}-${{ inputs.prepare_only && 'config' || 'firmware' }}
           path: artifacts/${{ matrix.track }}/
           if-no-files-found: error
+
+      - name: Upload OpenWrt diagnostic logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: IK-Q3000-${{ matrix.track }}-build-logs
+          path: .build/${{ matrix.track }}/openwrt/logs/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -49,9 +49,15 @@ if [[ $stage == prepare || ! -f $work/prepared ]]; then
         Shadow_TLS Simple_Obfs SingBox V2ray_Geodata V2ray_Plugin Xray_Plugin; do
         printf '# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_%s is not set\n' "$feature"
     done >> .config
+    if [[ ${USE_STABLE_TOOLCHAIN:-0} == 1 && $track != main ]]; then
+        bash "$repo/scripts/stable-toolchain.sh" "$track" "${ref#v}" "$work" >> .config
+    fi
     rm -f tmp/.packageinfo tmp/.targetinfo
     make defconfig
     python3 "$repo/scripts/verify.py" config "$tree/.config"
+    if [[ ${USE_STABLE_TOOLCHAIN:-0} == 1 && $track != main ]]; then
+        grep -qx 'CONFIG_EXTERNAL_TOOLCHAIN=y' .config
+    fi
     cp .config "$out/config.buildinfo"
     {
         printf 'track %s\nopenwrt %s\n' "$track" "$(git rev-parse HEAD)"
@@ -59,6 +65,10 @@ if [[ $stage == prepare || ! -f $work/prepared ]]; then
             printf '%s %s\n' "$feed" "$(git -C "feeds/$feed" rev-parse HEAD)"
         done
         cat "$repo/config/feeds.lock"
+        if grep -qx 'CONFIG_EXTERNAL_TOOLCHAIN=y' .config; then
+            printf 'official-toolchain '
+            awk -v track="$track" '$1==track {print}' "$repo/config/toolchains.lock"
+        fi
     } > "$out/sources.txt"
     touch "$work/prepared"
 fi
@@ -67,7 +77,7 @@ fi
 cd "$tree"
 jobs=${JOBS:-$(nproc)}
 make download -j"$jobs"
-make -j"$jobs" V=s
+make -j"$jobs" BUILD_LOG=1
 images=bin/targets/mediatek/filogic
 python3 "$repo/scripts/verify.py" images "$images" "$out"
 (cd "$out" && sha256sum -- *.bin *.manifest > SHA256SUMS)

@@ -21,6 +21,8 @@ bash scripts/build.sh 25.12 build
 
 每条构建线独立输出 factory、sysupgrade、内存启动 FIT、软件包清单、配置、源码提交记录和 SHA-256。使用前先核对镜像适用机型和分区布局。现有 Q3000 OpenWrt 系统使用对应的 `sysupgrade`，原厂 U-Boot 的 UBI 恢复流程使用 `factory`，串口 TFTP 的 RAM 启动使用 `initramfs-kernel`。
 
+GitHub Actions 的稳定版任务使用 OpenWrt 同版本发布的官方交叉工具链，下载后按 `config/toolchains.lock` 校验。主线从源码构建工具链。需要在本地复用官方工具链时，可在准备阶段设置 `USE_STABLE_TOOLCHAIN=1`。
+
 ## 软件和存储
 
 - PassWall 使用 nftables 和 Xray。OpenClash 提供 LuCI 插件，Mihomo 核心通过 OpenClash 按需下载。为不同服务指定监听端口后再启用代理和 DNS 服务。
