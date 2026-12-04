@@ -10,7 +10,7 @@ read -r _ gcc digest < <(awk -v track="$track" '$1==track {print}' "$repo/config
 archive="openwrt-toolchain-$version-mediatek-filogic_gcc-${gcc}_musl.Linux-x86_64.tar.zst"
 store="$work/sdk-toolchain"
 mkdir -p "$store"
-if ! (cd "$store" && printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - --status); then
+if [[ ! -f $store/$archive ]] || ! (cd "$store" && printf '%s  %s\n' "$digest" "$archive" | sha256sum --status -c -); then
     curl --fail --silent --show-error --location --retry 4 --connect-timeout 15 \
         "https://downloads.openwrt.org/releases/$version/targets/mediatek/filogic/$archive" \
         -o "$store/$archive.tmp"
